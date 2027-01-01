@@ -81,18 +81,13 @@ jobs:
           grep -Fq 'include $(TOPDIR)/feeds/luci/luci.mk' package/luci-app-qca-ppe-qos/Makefile
 
                     # Enable kernel namespaces (needed by honk daens netns and Docker; generic config-7.3 has NAMESPACES unset)
-                    python3 - <<'EOF'
-                    import re
-                    p = 'target/linux/generic/config-7.3'
-                    lines = open(p).read().splitlines()
-                    syms = ['NAMESPACES', 'NET_NS', 'PID_NS', 'UTS_NS', 'IPC_NS']
-                    out = [l for l in lines if not any(l.startswith('CONFIG_' + s + '=') or l.startswith('# CONFIG_' + s + ' is not set') for s in syms)]
-                    for s in syms:
-                        out.append('CONFIG_' + s + '=y')
-                    open(p, 'w').write('\n'.join(out) + '\n')
-                    EOF
-                    grep -qx 'CONFIG_NAMESPACES=y' target/linux/generic/config-7.3
-                    grep -qx 'CONFIG_NET_NS=y' target/linux/generic/config-7.3
+          KCFG_FRAG="target/linux/generic/config-7.3"
+          for ks in NAMESPACES NET_NS PID_NS UTS_NS IPC_NS; do
+            sed -i -E "/^(# )?CONFIG_${ks}(=| is not set)/d" "$KCFG_FRAG"
+            echo "CONFIG_${ks}=y" >> "$KCFG_FRAG"
+          done
+          grep -qx 'CONFIG_NAMESPACES=y' "$KCFG_FRAG"
+          grep -qx 'CONFIG_NET_NS=y' "$KCFG_FRAG"
           # Default LAN IP -> 192.168.10.1 (config_generate keeps list + /24 format)
           sed -i 's/192\.168\.1\.1/192.168.10.1/g' package/base-files/files/bin/config_generate
           grep -q '192\.168\.10\.1' package/base-files/files/bin/config_generate
@@ -257,7 +252,7 @@ jobs:
           TAG="er1-ppe-$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)-r${{ github.run_number }}"
           NOTES="## 太乙 ER1 (JDCloud RE-CS-07) PPE 固件"$'\n'"\
           - 内核：Linux 7.3，PPE 有线硬件卸载（首启默认开启 flow_offloading_hw）"$'\n'"\
-          - 已内置：LuCI、PPE QoS/SQM、Nikki（默认关闭）、DiskMan、Tailscale（asvow LuCI）、frpc、Docker + dockerman"$'\n'"\
+          - 内核 BTF 已开启并内置 vmlinux-btf（可直接安装 daeuniverse 25.12 packages 源的 honk）"$'`n$'"- 已内置：LuCI、PPE QoS/SQM、Nikki（默认关闭）、DiskMan、Tailscale（asvow LuCI）、frpc、Docker + dockerman"$'\n'"\
           - kmods-packages.zip：本次编译全部 kmod 的 .apk 包（与固件同 vermagic），离线安装：解压后上传路由器执行 apk add --allow-untrusted ./*.apk"$'\n'"\
           - 编译配置快照：er1.config；哈希校验：sha256sums.txt"
           gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes "$NOTES" release-assets/*

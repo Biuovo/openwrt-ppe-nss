@@ -248,8 +248,41 @@ platform_do_upgrade() {
 		remove_oem_ubi_volume ubi_rootfs
 		nand_do_upgrade "$1"
 		;;
+	jdcloud,re-cs-07)
+		local cfgpart=$(find_mmc_part "0:BOOTCONFIG")
+		part_num="$(hexdump -e '1/1 "%01x|"' -n 1 -s 148 -C $cfgpart | cut -f 1 -d "|" | head -n1)"
+		if [ "$part_num" -eq "1" ]; then
+			CI_KERNPART="0:HLOS_1"
+			CI_ROOTPART="rootfs_1"
+		else
+			CI_KERNPART="0:HLOS"
+			CI_ROOTPART="rootfs"
+		fi
+		local kern_dev="$(find_mmc_part $CI_KERNPART $CI_ROOTDEV)"
+		local root_dev="$(find_mmc_part $CI_ROOTPART $CI_ROOTDEV)"
+		local gz=""
+		[ "$(identify_magic_long $(get_magic_long "$1" cat))" = "gzip" ] && gz="z"
+		local board_dir="$(tar t${gz}f "$1" | grep -m 1 "^sysupgrade-.*/$")"
+		board_dir="${board_dir%/}"
+		if [ -n "$kern_dev" ]; then
+			local part_bytes=$(($(cat /sys/class/block/$(basename "$kern_dev")/size) * 512))
+			local kern_bytes="$(tar x${gz}f "$1" "$board_dir/kernel" -O 2>/dev/null | wc -c)"
+			if [ "$kern_bytes" -gt "$part_bytes" ]; then
+				echo "ERROR: kernel ($kern_bytes bytes) exceeds target partition $CI_KERNPART ($part_bytes bytes). Refusing upgrade to protect boot partition." >&2
+				exit 1
+			fi
+		fi
+		if [ -n "$root_dev" ]; then
+			local root_part_bytes=$(($(cat /sys/class/block/$(basename "$root_dev")/size) * 512))
+			local root_bytes="$(tar x${gz}f "$1" "$board_dir/root" -O 2>/dev/null | wc -c)"
+			if [ "$root_bytes" -gt "$root_part_bytes" ]; then
+				echo "ERROR: rootfs ($root_bytes bytes) exceeds target partition $CI_ROOTPART ($root_part_bytes bytes). Refusing upgrade." >&2
+				exit 1
+			fi
+		fi
+		emmc_do_upgrade "$1"
+		;;
 	jdcloud,re-cs-02|\
-	jdcloud,re-cs-07|\
 	jdcloud,re-ss-01|\
 	link,nn6000-v1|\
 	link,nn6000-v2)

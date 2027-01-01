@@ -207,8 +207,8 @@ jobs:
               for m in tf.getmembers():
                   print(f"  member: {m.name} size={m.size} ({m.size/1024/1024:.2f} MiB)")
                   if m.name.endswith('/kernel') or m.name == 'kernel':
-                      if m.size > 6 * 1024 * 1024:
-                          sys.exit(f"ERROR: kernel inside sysupgrade is {m.size} bytes, exceeds 6144k limit!")
+                      if m.size > 12224 * 1024:
+                          sys.exit(f"ERROR: kernel inside sysupgrade is {m.size} bytes, exceeds 12224k (12 MiB HLOS) limit!")
           EOF
 
           mkdir -p release-assets

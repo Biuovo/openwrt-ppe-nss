@@ -1,0 +1,5 @@
+#!/bin/sh
+# Keep Nikki disabled on first boot unless user enables it explicitly.
+uci -q set nikki.config.enabled='0'
+uci -q commit nikki
+exit 0

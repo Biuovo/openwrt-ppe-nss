@@ -1,0 +1,209 @@
+name: Build ER1 PPE Firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_release:
+        description: 'Create GitHub Release and upload assets'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: er1-ppe-build
+  cancel-in-progress: false
+
+env:
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 4G
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          set -e
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/microsoft/msedge 2>/dev/null || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=5 update || true
+          sudo apt-get -o Acquire::Retries=5 install -y \
+            bzip2 g++ gawk gcc git glibc-source libncurses-dev make rsync \
+            libssl-dev wget unzip file python3
+
+      - name: Prepare feeds and extra packages
+        run: |
+          set -euo pipefail
+          cp feeds.conf.default feeds.conf
+          echo "src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git;main" >> feeds.conf
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+          test -f feeds/luci/luci.mk
+          test -f package/feeds/nikki/luci-app-nikki/Makefile
+          test -f package/feeds/nikki/nikki/Makefile
+
+          # luci-app-tailscale (asvow): ship init/config from app repo, strip from tailscale pkg
+          git clone --depth 1 https://github.com/asvow/luci-app-tailscale.git package/luci-app-tailscale
+          rm -rf package/luci-app-tailscale/.git
+          test -f package/luci-app-tailscale/root/etc/init.d/tailscale
+          test -f package/luci-app-tailscale/root/etc/config/tailscale
+          sed -i '/\/etc\/init\.d\/tailscale/d;/\/etc\/config\/tailscale/d;' feeds/packages/net/tailscale/Makefile
+          if grep -Eq '/etc/init\.d/tailscale|/etc/config/tailscale' feeds/packages/net/tailscale/Makefile; then
+            echo "::error::tailscale Makefile still has conflicting /etc paths"
+            exit 1
+          fi
+
+          # luci-app-diskman from immortalwrt/luci
+          git clone --depth 1 --branch master https://github.com/immortalwrt/luci.git /tmp/imm-luci
+          cp -r /tmp/imm-luci/applications/luci-app-diskman package/luci-app-diskman
+          sed -i 's|include ../../luci.mk|include $(TOPDIR)/feeds/luci/luci.mk|' package/luci-app-diskman/Makefile
+          grep -Fq 'include $(TOPDIR)/feeds/luci/luci.mk' package/luci-app-diskman/Makefile
+
+          # luci-app-qca-ppe-qos only (avoid replacing whole luci feed with frozen branch)
+          git clone --depth 1 --branch luci-app-ppe-qos https://github.com/JuliusBairaktaris/luci.git /tmp/ppe-luci
+          cp -r /tmp/ppe-luci/applications/luci-app-qca-ppe-qos package/luci-app-qca-ppe-qos
+          sed -i 's|include ../../luci.mk|include $(TOPDIR)/feeds/luci/luci.mk|' package/luci-app-qca-ppe-qos/Makefile
+          grep -Fq 'include $(TOPDIR)/feeds/luci/luci.mk' package/luci-app-qca-ppe-qos/Makefile
+
+      - name: Configure and assert required packages
+        run: |
+          set -euo pipefail
+          chmod +x files/etc/uci-defaults/*
+          cat configs/er1.config > .config
+          make defconfig
+
+          required=(
+            CONFIG_TARGET_qualcommax_ipq60xx=y
+            CONFIG_TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_jdcloud_re-cs-07=y
+            CONFIG_PACKAGE_luci=y
+            CONFIG_PACKAGE_qca-ppe-qos=y
+            CONFIG_PACKAGE_luci-app-qca-ppe-qos=y
+            CONFIG_PACKAGE_sqm-scripts=y
+            CONFIG_PACKAGE_luci-app-sqm=y
+            CONFIG_PACKAGE_nikki=y
+            CONFIG_PACKAGE_luci-app-nikki=y
+            CONFIG_PACKAGE_mihomo-meta=y
+            CONFIG_PACKAGE_luci-app-diskman=y
+            CONFIG_PACKAGE_tailscale=y
+            CONFIG_PACKAGE_luci-app-tailscale=y
+            CONFIG_PACKAGE_frpc=y
+            CONFIG_PACKAGE_luci-app-frpc=y
+            CONFIG_PACKAGE_docker=y
+            CONFIG_PACKAGE_dockerd=y
+            CONFIG_PACKAGE_docker-compose=y
+            CONFIG_PACKAGE_luci-app-dockerman=y
+            CONFIG_PACKAGE_kmod-tun=y
+            CONFIG_KERNEL_CC_STACKPROTECTOR_REGULAR=y
+          )
+          missing=0
+          for s in "${required[@]}"; do
+            if ! grep -qxF "$s" .config; then
+              echo "::error::Missing or not =y after defconfig: $s"
+              missing=1
+            fi
+          done
+          if grep -qxF 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config; then
+            echo "::error::initramfs must be disabled for 6M kernel limit"
+            missing=1
+          fi
+          if [ "$missing" -ne 0 ]; then
+            echo "Failed symbols summary:"
+            grep -E 'CONFIG_PACKAGE_(nikki|luci-app-nikki|mihomo|luci-app-diskman|tailscale|luci-app-tailscale|frpc|luci-app-frpc|docker|dockerd|luci-app-dockerman|luci-app-qca-ppe-qos|qca-ppe-qos)' .config || true
+            exit 1
+          fi
+
+          echo "=== Selected =m kmods ==="
+          grep -E '^CONFIG_PACKAGE_kmod-.*=m' .config || true
+          cp .config configs/er1-defconfig.generated
+
+      - name: Restore ccache
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: er1-ppe-ccache-${{ github.sha }}
+          restore-keys: |
+            er1-ppe-ccache-
+
+      - name: Build firmware and kmods
+        run: |
+          make -j"$(nproc)" IGNORE_ERRORS=m || make -j1 V=s IGNORE_ERRORS=m
+          staging_dir/host/bin/ccache -s || true
+
+      - name: Verify images and pack kmod apk packages
+        run: |
+          set -euo pipefail
+          python3 - <<'EOF'
+          import glob, os, sys, tarfile
+          imgs = glob.glob('bin/targets/qualcommax/ipq60xx/*re-cs-07*squashfs-sysupgrade.bin')
+          if not imgs:
+              sys.exit("ERROR: sysupgrade.bin not found")
+          img = imgs[0]
+          print("Found image:", img, "size:", os.path.getsize(img))
+          with tarfile.open(img, 'r:*') as tf:
+              for m in tf.getmembers():
+                  print(f"  member: {m.name} size={m.size} ({m.size/1024/1024:.2f} MiB)")
+                  if m.name.endswith('/kernel') or m.name == 'kernel':
+                      if m.size > 6 * 1024 * 1024:
+                          sys.exit(f"ERROR: kernel inside sysupgrade is {m.size} bytes, exceeds 6144k limit!")
+          EOF
+
+          mkdir -p release-assets
+          DATE_STR="$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)"
+          SYS_IMG="$(basename "$(find bin/targets/qualcommax/ipq60xx -name '*re-cs-07*squashfs-sysupgrade.bin' | head -n1)")"
+          cp "bin/targets/qualcommax/ipq60xx/$SYS_IMG" "release-assets/ER1-PPE-$DATE_STR-sysupgrade.bin"
+          # Also keep factory image if produced for this profile
+          find bin/targets/qualcommax/ipq60xx -maxdepth 1 -name '*re-cs-07*factory*' -exec cp {} release-assets/ \; || true
+
+          # Collect every kmod apk built in this run (both =y and =m outputs)
+          mapfile -t KMOD_APKS < <(find bin -type f -name 'kmod-*.apk' | sort -u)
+          echo "Collected ${#KMOD_APKS[@]} kmod apk files"
+          if [ "${#KMOD_APKS[@]}" -eq 0 ]; then
+            echo "::error::No kmod .apk files found"
+            exit 1
+          fi
+          TMP_KMOD_DIR="$(mktemp -d)"
+          for f in "${KMOD_APKS[@]}"; do
+            cp -n "$f" "$TMP_KMOD_DIR/" 2>/dev/null || cp "$f" "$TMP_KMOD_DIR/$(echo "$f" | md5sum | cut -c1-6)-$(basename "$f")"
+          done
+          (cd "$TMP_KMOD_DIR" && zip -q -9 "$OLDPWD/release-assets/kmods-packages.zip" ./*.apk)
+
+          cp .config release-assets/er1.config
+          [ -f bin/targets/qualcommax/ipq60xx/config.buildinfo ] && cp bin/targets/qualcommax/ipq60xx/config.buildinfo release-assets/ || true
+          (cd release-assets && sha256sum * > sha256sums.txt)
+          ls -lh release-assets
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: er1-ppe-firmware
+          path: release-assets/*
+          retention-days: 30
+
+      - name: Create GitHub Release
+        if: ${{ inputs.upload_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="er1-ppe-$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)-r${{ github.run_number }}"
+          NOTES="## 太乙 ER1 (JDCloud RE-CS-07) PPE 固件"$'\n'"\
+          - 内核：Linux 7.3，PPE 有线硬件卸载（首启默认开启 flow_offloading_hw）"$'\n'"\
+          - 已内置：LuCI、PPE QoS/SQM、Nikki（默认关闭）、DiskMan、Tailscale（asvow LuCI）、frpc、Docker + dockerman"$'\n'"\
+          - kmods-packages.zip：本次编译全部 kmod 的 .apk 包（与固件同 vermagic），离线安装：解压后上传路由器执行 apk add --allow-untrusted ./*.apk"$'\n'"\
+          - 编译配置快照：er1.config；哈希校验：sha256sums.txt"
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes "$NOTES" release-assets/*

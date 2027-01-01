@@ -89,7 +89,7 @@ jobs:
 
           required=(
             CONFIG_TARGET_qualcommax_ipq60xx=y
-            CONFIG_TARGET_DEVICE_qualcommax_ipq60xx_DEVICE_jdcloud_re-cs-07=y
+            CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_jdcloud_re-cs-07=y
             CONFIG_PACKAGE_luci=y
             CONFIG_PACKAGE_qca-ppe-qos=y
             CONFIG_PACKAGE_luci-app-qca-ppe-qos=y
@@ -117,6 +117,11 @@ jobs:
               missing=1
             fi
           done
+          if ! grep '^CONFIG_TARGET_PROFILE=' .config | grep -q 're-cs-07'; then
+            echo "::error::TARGET_PROFILE is not re-cs-07"
+            grep 'CONFIG_TARGET_PROFILE' .config || true
+            missing=1
+          fi
           if grep -qxF 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config; then
             echo "::error::initramfs must be disabled for 6M kernel limit"
             missing=1

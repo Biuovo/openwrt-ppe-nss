@@ -16,4 +16,7 @@ uci -q commit luci
 uci -q set nikki.config.enabled='0'
 uci -q commit nikki
 
+# Remove placeholder online feed URL for custom 'nikki' feed (causes 404 warnings)
+sed -i '\|/nikki/packages\.adb|d' /etc/apk/repositories.d/*.list 2>/dev/null || true
+
 exit 0

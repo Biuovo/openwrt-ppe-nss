@@ -80,6 +80,19 @@ jobs:
           sed -i 's|include ../../luci.mk|include $(TOPDIR)/feeds/luci/luci.mk|' package/luci-app-qca-ppe-qos/Makefile
           grep -Fq 'include $(TOPDIR)/feeds/luci/luci.mk' package/luci-app-qca-ppe-qos/Makefile
 
+                    # Enable kernel namespaces (needed by honk daens netns and Docker; generic config-7.3 has NAMESPACES unset)
+                    python3 - <<'EOF'
+                    import re
+                    p = 'target/linux/generic/config-7.3'
+                    lines = open(p).read().splitlines()
+                    syms = ['NAMESPACES', 'NET_NS', 'PID_NS', 'UTS_NS', 'IPC_NS']
+                    out = [l for l in lines if not any(l.startswith('CONFIG_' + s + '=') or l.startswith('# CONFIG_' + s + ' is not set') for s in syms)]
+                    for s in syms:
+                        out.append('CONFIG_' + s + '=y')
+                    open(p, 'w').write('\n'.join(out) + '\n')
+                    EOF
+                    grep -qx 'CONFIG_NAMESPACES=y' target/linux/generic/config-7.3
+                    grep -qx 'CONFIG_NET_NS=y' target/linux/generic/config-7.3
           # Default LAN IP -> 192.168.10.1 (config_generate keeps list + /24 format)
           sed -i 's/192\.168\.1\.1/192.168.10.1/g' package/base-files/files/bin/config_generate
           grep -q '192\.168\.10\.1' package/base-files/files/bin/config_generate
@@ -126,7 +139,17 @@ jobs:
             CONFIG_PACKAGE_luci-app-dockerman=y
             CONFIG_PACKAGE_kmod-tun=y
             CONFIG_KERNEL_CC_STACKPROTECTOR_REGULAR=y
-          )
+            CONFIG_LUCI_LANG_zh_Hans=y
+            CONFIG_KERNEL_DEBUG_INFO=y
+            CONFIG_KERNEL_DEBUG_INFO_BTF=y
+            CONFIG_PACKAGE_kmod-sched-core=y
+            CONFIG_PACKAGE_kmod-sched-bpf=y
+            CONFIG_PACKAGE_kmod-nft-core=y
+            CONFIG_PACKAGE_kmod-nft-queue=y
+            CONFIG_PACKAGE_kmod-nfnetlink-queue=y
+            CONFIG_PACKAGE_kmod-nf-conntrack=y
+            CONFIG_PACKAGE_kmod-veth=y
+            CONFIG_PACKAGE_libstdcpp=y          )
           missing=0
           for s in "${required[@]}"; do
             if ! grep -qxF "$s" .config; then
@@ -141,6 +164,10 @@ jobs:
           fi
           if grep -qxF 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config; then
             echo "::error::initramfs must be disabled for 6M kernel limit"
+            missing=1
+          fi
+          if grep -qxF 'CONFIG_KERNEL_DEBUG_INFO_REDUCED=y' .config; then
+            echo "::error::KERNEL_DEBUG_INFO_REDUCED must be off for BTF"
             missing=1
           fi
           if [ "$missing" -ne 0 ]; then
@@ -169,6 +196,11 @@ jobs:
       - name: Verify images and pack kmod apk packages
         run: |
           set -euo pipefail
+          KCFG="$(find build_dir -path '*/linux-qualcommax_ipq60xx/linux-*/.config' | head -n1)"
+          echo "Verifying kernel .config: $KCFG"
+          for ks in CONFIG_DEBUG_INFO_BTF=y CONFIG_NAMESPACES=y CONFIG_NET_NS=y CONFIG_VETH=y CONFIG_NET_CLS_BPF=y; do
+            grep -qxF "$ks" "$KCFG" || { echo "::error::Kernel $KCFG missing $ks"; exit 1; }
+          done
           python3 - <<'EOF'
           import glob, os, sys, tarfile
           imgs = glob.glob('bin/targets/qualcommax/ipq60xx/*re-cs-07*squashfs-sysupgrade.bin')

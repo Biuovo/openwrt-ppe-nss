@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs last (zz-) after package & luci-i18n uci-defaults.
+
+# LAN IP: keep UCI list type with /24 prefix (never bare IP option)
+uci -q delete network.lan.ipaddr
+uci add_list network.lan.ipaddr='192.168.10.1/24'
+uci -q set dhcp.lan.ignore='0'
+uci commit network
+uci -q commit dhcp
+
+# Force LuCI Simplified Chinese by default
+uci -q set luci.main.lang='zh_cn'
+uci -q commit luci
+
+# Keep Nikki disabled on first boot unless user enables it explicitly
+uci -q set nikki.config.enabled='0'
+uci -q commit nikki
+
+exit 0

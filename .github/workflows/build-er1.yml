@@ -80,6 +80,14 @@ jobs:
           sed -i 's|include ../../luci.mk|include $(TOPDIR)/feeds/luci/luci.mk|' package/luci-app-qca-ppe-qos/Makefile
           grep -Fq 'include $(TOPDIR)/feeds/luci/luci.mk' package/luci-app-qca-ppe-qos/Makefile
 
+          # Default LAN IP -> 192.168.10.1 (config_generate keeps list + /24 format)
+          sed -i 's/192\.168\.1\.1/192.168.10.1/g' package/base-files/files/bin/config_generate
+          grep -q '192\.168\.10\.1' package/base-files/files/bin/config_generate
+          if grep -q '192\.168\.1\.1' package/base-files/files/bin/config_generate; then
+            echo "::error::config_generate still has 192.168.1.1"
+            exit 1
+          fi
+
       - name: Configure and assert required packages
         run: |
           set -euo pipefail
@@ -91,6 +99,15 @@ jobs:
             CONFIG_TARGET_qualcommax_ipq60xx=y
             CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_jdcloud_re-cs-07=y
             CONFIG_PACKAGE_luci=y
+            CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+            CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y
+            CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
+            CONFIG_PACKAGE_luci-i18n-sqm-zh-cn=y
+            CONFIG_PACKAGE_luci-i18n-diskman-zh-cn=y
+            CONFIG_PACKAGE_luci-i18n-tailscale-zh-cn=y
+            CONFIG_PACKAGE_luci-i18n-nikki-zh-cn=y
+            CONFIG_PACKAGE_luci-i18n-frpc-zh-cn=y
+            CONFIG_PACKAGE_luci-i18n-dockerman-zh-cn=y
             CONFIG_PACKAGE_qca-ppe-qos=y
             CONFIG_PACKAGE_luci-app-qca-ppe-qos=y
             CONFIG_PACKAGE_sqm-scripts=y

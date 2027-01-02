@@ -14,10 +14,10 @@ uci set network.wan.device='wan.41'
 [ -n "$(uci -q get network.wan6)" ] && uci set network.wan6.device='wan.41'
 uci commit network
 
-# Disable PPE/hardware flow offloading (can bypass VLAN subinterface PPPoE handling)
+# Keep PPE hardware flow offloading enabled (accelerates post-PPPoE data forwarding)
 for s in $(uci -q show firewall | sed -n "s/^firewall\.\([^=]*\)=defaults$/\1/p"); do
-    uci set firewall.$s.flow_offloading='0'
-    uci set firewall.$s.flow_offloading_hw='0'
+    uci set firewall.$s.flow_offloading='1'
+    uci set firewall.$s.flow_offloading_hw='1'
 done
 uci commit firewall
 

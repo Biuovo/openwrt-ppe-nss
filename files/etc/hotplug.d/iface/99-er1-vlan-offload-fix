@@ -1,0 +1,7 @@
+#!/bin/sh
+# Force software 802.1Q tagging on DSA WAN/conduit so VLAN 41 PPPoE frames keep their tag.
+if [ "$ACTION" = "ifup" ] || [ -z "$ACTION" ]; then
+    ethtool -K wan rx-vlan-offload off tx-vlan-offload off 2>/dev/null || true
+    ethtool -K eth0 rx-vlan-offload off tx-vlan-offload off 2>/dev/null || true
+fi
+exit 0

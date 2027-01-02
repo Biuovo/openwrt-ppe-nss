@@ -43,7 +43,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=5 update || true
           sudo apt-get -o Acquire::Retries=5 install -y \
             bzip2 g++ gawk gcc git glibc-source libncurses-dev make rsync \
-            libssl-dev wget unzip file python3
+            libssl-dev wget unzip zip file python3
 
       - name: Prepare feeds and extra packages
         run: |
@@ -177,7 +177,7 @@ jobs:
           cp .config configs/er1-defconfig.generated
 
       - name: Restore ccache
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: .ccache
           key: er1-ppe-ccache-${{ github.sha }}
@@ -189,13 +189,26 @@ jobs:
           make -j"$(nproc)" IGNORE_ERRORS=m || make -j1 V=s IGNORE_ERRORS=m
           staging_dir/host/bin/ccache -s || true
 
+      - name: Save ccache immediately after build
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: .ccache
+          key: er1-ppe-ccache-${{ github.sha }}
+
       - name: Verify images and pack kmod apk packages
         run: |
           set -euo pipefail
           KCFG="$(find build_dir -path '*/linux-qualcommax_ipq60xx/linux-*/.config' | head -n1)"
           echo "Verifying kernel .config: $KCFG"
-          for ks in CONFIG_DEBUG_INFO_BTF=y CONFIG_NAMESPACES=y CONFIG_NET_NS=y CONFIG_VETH=y CONFIG_NET_CLS_BPF=y; do
+          grep -E '^(# )?CONFIG_(DEBUG_INFO_BTF|NAMESPACES|NET_NS|VETH|NET_CLS_BPF|NET_ACT_BPF)(=| is not set)' "$KCFG" || true
+          for ks in CONFIG_DEBUG_INFO_BTF=y CONFIG_NAMESPACES=y CONFIG_NET_NS=y; do
             grep -qxF "$ks" "$KCFG" || { echo "::error::Kernel $KCFG missing $ks"; exit 1; }
+          done
+          # Package-selected kmods build as .ko modules (=m in kernel config) included offline in rootfs
+          for sym in CONFIG_VETH CONFIG_NET_CLS_BPF; do
+            grep -Eq "^${sym}=(y|m)$" "$KCFG" || { echo "::error::Kernel $KCFG missing ${sym}=(y|m)"; exit 1; }
           done
           python3 - <<'EOF'
           import glob, os, sys, tarfile

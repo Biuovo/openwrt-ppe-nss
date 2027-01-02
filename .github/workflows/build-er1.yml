@@ -83,7 +83,7 @@ jobs:
 
                     # Enable kernel namespaces (needed by honk daens netns and Docker; generic config-7.3 has NAMESPACES unset)
           KCFG_FRAG="target/linux/generic/config-7.3"
-          for ks in NAMESPACES NET_NS PID_NS UTS_NS IPC_NS; do
+          for ks in NAMESPACES NET_NS PID_NS UTS_NS IPC_NS F2FS_FS; do
             sed -i -E "/^(# )?CONFIG_${ks}(=| is not set)/d" "$KCFG_FRAG"
             echo "CONFIG_${ks}=y" >> "$KCFG_FRAG"
           done
@@ -144,7 +144,7 @@ jobs:
             CONFIG_PACKAGE_kmod-nft-queue=y
             CONFIG_PACKAGE_kmod-nfnetlink-queue=y
             CONFIG_PACKAGE_kmod-nf-conntrack=y
-            CONFIG_PACKAGE_kmod-veth=y
+            CONFIG_PACKAGE_kmod-veth=y CONFIG_PACKAGE_mkf2fs=y CONFIG_PACKAGE_f2fs-tools=y CONFIG_PACKAGE_f2fsck=y
             CONFIG_PACKAGE_libstdcpp=y CONFIG_PACKAGE_kmod-fs-f2fs=y CONFIG_PACKAGE_kmod-fs-xfs=y CONFIG_PACKAGE_kmod-fs-exportfs=y CONFIG_PACKAGE_kmod-fs-exfat=y CONFIG_PACKAGE_kmod-fs-vfat=y          )
           missing=0
           for s in "${required[@]}"; do
@@ -224,6 +224,13 @@ jobs:
                       if m.size > 12224 * 1024:
                           sys.exit(f"ERROR: kernel inside sysupgrade is {m.size} bytes, exceeds 12224k (12 MiB HLOS) limit!")
           EOF
+
+          F2FS_TOOL="$(find build_dir -path '*/root-*/usr/sbin/mkfs.f2fs' | head -n1)"
+          echo "Built-in f2fs tool path: $F2FS_TOOL"
+          if [ -z "$F2FS_TOOL" ] || [ ! -x "$F2FS_TOOL" ]; then
+            echo "::error::f2fs formatting binary missing from rootfs image"
+            exit 1
+          fi
 
           mkdir -p release-assets
           DATE_STR="$(TZ=Asia/Shanghai date +%Y%m%d-%H%M)"

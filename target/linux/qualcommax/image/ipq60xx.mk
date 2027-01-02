@@ -124,7 +124,7 @@ define Device/jdcloud_re-cs-07
 	BLOCKSIZE := 64k
 	KERNEL_SIZE := 12224k
 	DEVICE_DTS_CONFIG := config@cp03-c4
-	DEVICE_PACKAGES := -ath11k-firmware-ipq6018 -kmod-ath11k-ahb -wpad-basic-mbedtls
+	DEVICE_PACKAGES := kmod-fs-f2fs mkf2fs f2fsck -ath11k-firmware-ipq6018 -kmod-ath11k-ahb -wpad-basic-mbedtls
 endef
 TARGET_DEVICES += jdcloud_re-cs-07
 

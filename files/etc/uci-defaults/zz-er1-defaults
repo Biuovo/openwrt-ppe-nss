@@ -1,6 +1,17 @@
 #!/bin/sh
 # Runs last (zz-) after package & luci-i18n uci-defaults.
 
+# WAN PPPoE over VLAN 41 on physical DSA port 'wan' (ER1 WAN is 'wan', NOT 'eth0').
+uci -q delete network.wan41
+uci set network.wan41='device'
+uci set network.wan41.type='8021q'
+uci set network.wan41.name='wan.41'
+uci set network.wan41.ifname='wan'
+uci set network.wan41.vid='41'
+uci -q set network.wan.proto='pppoe'
+uci set network.wan.device='wan.41'
+[ -n "$(uci -q get network.wan6)" ] && uci set network.wan6.device='wan.41'
+uci commit network
 # LAN IP: keep UCI list type with /24 prefix (never bare IP option)
 uci -q delete network.lan.ipaddr
 uci add_list network.lan.ipaddr='192.168.10.1/24'

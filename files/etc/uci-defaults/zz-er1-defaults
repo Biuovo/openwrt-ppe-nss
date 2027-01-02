@@ -1,29 +1,13 @@
 #!/bin/sh
 # Runs last (zz-) after package & luci-i18n uci-defaults.
 
-# WAN PPPoE over VLAN 41 on physical DSA port 'wan' (ER1 WAN is 'wan', NOT 'eth0').
+# Fix VLAN subinterface (e.g. wan.41) on DSA hardware:
+# keep hardware VLAN tag offloading disabled so software 802.1Q tags are preserved verbatim,
+# while leaving default WAN device/protocol untouched for user configuration.
 chmod +x /etc/hotplug.d/iface/99-er1-vlan-offload-fix 2>/dev/null || true
-uci -q delete network.wan41
-uci set network.wan41='device'
-uci set network.wan41.type='8021q'
-uci set network.wan41.name='wan.41'
-uci set network.wan41.ifname='wan'
-uci set network.wan41.vid='41'
-uci -q set network.wan.proto='pppoe'
-uci set network.wan.device='wan.41'
-[ -n "$(uci -q get network.wan6)" ] && uci set network.wan6.device='wan.41'
-uci commit network
-
-# Keep PPE hardware flow offloading enabled (accelerates post-PPPoE data forwarding)
-for s in $(uci -q show firewall | sed -n "s/^firewall\.\([^=]*\)=defaults$/\1/p"); do
-    uci set firewall.$s.flow_offloading='1'
-    uci set firewall.$s.flow_offloading_hw='1'
-done
-uci commit firewall
-
-# Disable hardware VLAN tagging on conduit & DSA port immediately
 ethtool -K wan rx-vlan-offload off tx-vlan-offload off 2>/dev/null || true
 ethtool -K eth0 rx-vlan-offload off tx-vlan-offload off 2>/dev/null || true
+
 # LAN IP: keep UCI list type with /24 prefix (never bare IP option)
 uci -q delete network.lan.ipaddr
 uci add_list network.lan.ipaddr='192.168.10.1/24'
